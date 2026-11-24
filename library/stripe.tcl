@@ -42,6 +42,33 @@ proc ::stripe::form {params} {
     return [join $fields &]
 }
 
+# Encode claimable sandbox parameters using the JSON types expected by Stripe v2.
+proc ::stripe::sandbox_json {action params} {
+    set fields {}
+    dict for {name value} $params {
+        switch -- $name {
+            channel {dict set fields $name [list S $value]}
+            enable_mcp_access {
+                if {![string is boolean -strict $value]} {error "enable_mcp_access expects a boolean"}
+                dict set fields $name [list BOOL $value]
+            }
+            prefill - onboarding_link_details {
+                set nested {}
+                dict for {key text} $value {
+                    dict set nested $key [list S $text]
+                }
+                if {$action eq "renew_onboarding_link" && $name eq "onboarding_link_details"
+                    && [dict exists $value return_url] && [dict get $value return_url] eq ""} {
+                    dict set nested return_url {N null}
+                }
+                dict set fields $name [list M $nested]
+            }
+            default {error "unknown claimable sandbox parameter \"$name\""}
+        }
+    }
+    return [::tjson::typed_to_json [list M $fields]]
+}
+
 # Reject control characters before handing a header value to libcurl.
 proc ::stripe::header_value {value} {
     if {[regexp {[[:cntrl:]]} $value]} {error "invalid HTTP header value"}
@@ -82,7 +109,7 @@ proc ::stripe::result {response} {
 }
 
 oo::class create ::stripe::Client {
-    variable session baseUrl
+    variable session baseUrl sandboxUrl sandboxVersion
 
     # Configure one reusable HTTPS session with the caller's secret API key.
     constructor {args} {
@@ -98,9 +125,15 @@ oo::class create ::stripe::Client {
             ![regexp {^http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/[^?#]*)?$} $baseUrl]} {
             error "-base_url requires HTTPS or a loopback HTTP URL"
         }
+        regexp {^(https?://[^/]+)(.*)$} $baseUrl -> origin path
+        set sandboxUrl "$origin[regsub {/v1$} $path {}]/v2/core/claimable_sandboxes"
         set headers [list Authorization "Bearer [::stripe::header_value $key]"]
         set version [dict get $config -api_version]
-        if {$version ne ""} {lappend headers Stripe-Version [::stripe::header_value $version]}
+        set sandboxVersion 2026-11-18.endive
+        if {$version ne ""} {
+            lappend headers Stripe-Version [::stripe::header_value $version]
+            if {[dict exists $args -api_version]} {set sandboxVersion $version}
+        }
         set options [list -accept json -headers $headers -allow_redirects false \
             -timeout [dict get $config -timeout] -timeout_connect [dict get $config -timeout_connect]]
         if {[dict get $config -cafile] ne ""} {lappend options -cafile [dict get $config -cafile]}
@@ -124,7 +157,8 @@ oo::class create ::stripe::Client {
             error "unknown $resource action \"$action\": expected [join [dict keys $routes] {, }]"
         }
         lassign [dict get $routes $action] method suffix
-        set url "$baseUrl/$resource"
+        set sandbox [expr {$resource eq "claimable_sandboxes"}]
+        set url [expr {$sandbox ? $sandboxUrl : "$baseUrl/$resource"}]
         foreach segment [split $suffix /] {
             if {[string index $segment 0] eq ":"} {
                 set id [lindex $args 0]
@@ -138,11 +172,11 @@ oo::class create ::stripe::Client {
         }
         set options [::stripe::options {-params {} -idempotency_key {} -stripe_account {}} {*}$args]
         set params [dict get $options -params]
-        set fields [::stripe::form $params]
         if {$resource eq "setup_attempts" && [dict getdef $params setup_intent ""] eq ""} {
             error "setup_attempts list requires setup_intent in -params"
         }
         set headers {}
+        if {$sandbox} {lappend headers Stripe-Version $sandboxVersion}
         if {[dict get $options -idempotency_key] ne ""} {
             if {$method ne "post"} {error "-idempotency_key requires a POST action"}
             lappend headers Idempotency-Key [::stripe::header_value [dict get $options -idempotency_key]]
@@ -151,10 +185,14 @@ oo::class create ::stripe::Client {
             lappend headers Stripe-Account [::stripe::header_value [dict get $options -stripe_account]]
         }
         set requestOptions [list -headers $headers]
-        if {$method eq "post"} {
-            lappend requestOptions -content_type application/x-www-form-urlencoded -data $fields
-        } elseif {$fields ne ""} {
-            append url ? $fields
+        if {$method ne "post"} {
+            set query [::stripe::form $params]
+            if {$query ne ""} {append url ? $query}
+        } elseif {$sandbox} {
+            set json [::stripe::sandbox_json $action $params]
+            lappend requestOptions -content_type application/json -data_binary [encoding convertto utf-8 $json]
+        } else {
+            lappend requestOptions -content_type application/x-www-form-urlencoded -data [::stripe::form $params]
         }
         set response [$session $method $url {*}$requestOptions]
         try {
@@ -172,4 +210,4 @@ namespace eval ::stripe {
     }
     unset resource
 }
-package provide stripe-sdk-tcl-core 0.1.1
+package provide stripe-sdk-tcl-core 0.1.2

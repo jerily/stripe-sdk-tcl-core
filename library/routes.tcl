@@ -76,5 +76,10 @@ namespace eval ::stripe {
             update   {post :webhook_endpoint}
             delete   {delete :webhook_endpoint}
         }
+        claimable_sandboxes {
+            create                {post {}}
+            retrieve              {get :id}
+            renew_onboarding_link {post :id/renew_onboarding_link}
+        }
     }
 }
