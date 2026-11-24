@@ -1,0 +1,80 @@
+test payment-1.1 {payment creation encodes nested fields, duplicates and empty values} -body {
+    set res [$client payment_intents create -params [list amount 2500 currency usd \
+        {metadata[order]} "A+B & /" {expand[]} customer {expand[]} latest_charge \
+        description "Café ☀" receipt_email ""] -idempotency_key order-42 -stripe_account acct_test]
+    list [dict get $res method] [dict get $res target] [dict get $res body] \
+        [dict get $res authorization] [dict get $res content-type] [dict get $res idempotency-key] \
+        [dict get $res stripe-version] [dict get $res stripe-account]
+} -result [list POST /v1/payment_intents \
+    {amount=2500&currency=usd&metadata%5Border%5D=A%2BB%20%26%20%2F&expand%5B%5D=customer&expand%5B%5D=latest_charge&description=Caf%C3%A9%20%E2%98%80&receipt_email=} \
+    {Bearer sk_test_fixture} application/x-www-form-urlencoded order-42 2026-09-30.endive acct_test]
+
+test payment-1.2 {route payment and setup lifecycles through the public methods} -body {
+    foreach {command expected} {
+        {customers create}                            {POST /v1/customers}
+        {customers update cus_A}                      {POST /v1/customers/cus_A}
+        {payment_methods create}                      {POST /v1/payment_methods}
+        {payment_methods attach pm_A}                 {POST /v1/payment_methods/pm_A/attach}
+        {customers list_payment_methods cus_A}        {GET /v1/customers/cus_A/payment_methods}
+        {customers retrieve_payment_method cus_A pm_A} {GET /v1/customers/cus_A/payment_methods/pm_A}
+        {payment_intents confirm pi_A}                {POST /v1/payment_intents/pi_A/confirm}
+        {payment_intents capture pi_A}                {POST /v1/payment_intents/pi_A/capture}
+        {payment_intents cancel pi_A}                 {POST /v1/payment_intents/pi_A/cancel}
+        {setup_intents create}                        {POST /v1/setup_intents}
+        {setup_intents confirm seti_A}                {POST /v1/setup_intents/seti_A/confirm}
+        {setup_intents verify_microdeposits seti_A}    {POST /v1/setup_intents/seti_A/verify_microdeposits}
+        {setup_attempts list -params {setup_intent seti_A}} {GET /v1/setup_attempts?setup_intent=seti_A}
+        {charges retrieve ch_A}                       {GET /v1/charges/ch_A}
+        {refunds create -params {payment_intent pi_A}} {POST /v1/refunds}
+        {charges retrieve_refund ch_A re_A}           {GET /v1/charges/ch_A/refunds/re_A}
+        {refunds cancel re_A}                         {POST /v1/refunds/re_A/cancel}
+        {webhook_endpoints create}                    {POST /v1/webhook_endpoints}
+        {events retrieve evt_A}                       {GET /v1/events/evt_A}
+        {webhook_endpoints delete we_A}               {DELETE /v1/webhook_endpoints/we_A}
+        {customers delete cus_A}                      {DELETE /v1/customers/cus_A}
+    } {
+        set res [$client {*}$command]
+        set actual [list [dict get $res method] [dict get $res target]]
+        if {$actual ne $expected} {error "$command produced $actual, expected $expected"}
+    }
+} -result {}
+
+test payment-1.3 {GET encodes path and query independently; per-request headers stay local} -body {
+    set res [$client customers retrieve {c/a?b#} -params {{expand[]} tax {expand[]} balance}]
+    list [dict get $res target] [dict get $res body] \
+        [dict exists $res idempotency-key] [dict exists $res stripe-account]
+} -result {/v1/customers/c%2Fa%3Fb%23?expand%5B%5D=tax&expand%5B%5D=balance {} 0 0}
+
+test payment-1.4 {list and search preserve Stripe's different pagination fields} -body {
+    set events [$client events list -params {limit 1 starting_after evt_0}]
+    set intents [$client payment_intents search -params {query {status:'succeeded'} page page_1}]
+    list [dict get $events has_more] [dict get [lindex [dict get $events data] 0] id] [dict get $intents next_page]
+} -result {1 evt_1 page_2}
+
+test errors-1.1 {API errors preserve request id, decline reason and payment intent} -body {
+    catch {$client payment_intents confirm pi_declined} msg opts
+    set details [dict get $opts -stripe_error]
+    list $msg [dict get $opts -errorcode] [dict get $details decline_code] [dict get $details payment_intent id]
+} -result {{Card declined} {STRIPE HTTP 402 req_fixture card_error card_declined} insufficient_funds pi_declined}
+
+foreach {id prefix} {
+    evt_unavailable {STRIPE HTTP 503 req_fixture}
+    evt_bad_json    {STRIPE RESPONSE 200 req_fixture}
+    evt_redirect    {STRIPE HTTP 302 req_fixture}
+    evt_closed      {STRIPE TRANSPORT}
+} {
+    test errors-$id {distinguish HTTP, protocol and transport errors} -body {
+        catch {$client events retrieve $id} msg opts
+        lrange [dict get $opts -errorcode] 0 [llength $prefix]-1
+    } -result $prefix
+}
+
+test options-1.1 {reject invalid commands, missing arguments and invalid headers before sending} -body {
+    set caught {}
+    foreach command [list {events create} {customers retrieve} {customers retrieve ..} \
+        {setup_attempts list} {events list -params odd} {events list -idempotency_key key} \
+        {customers create -unknown foo} [list refunds create -idempotency_key "key\r\njunk"]] {
+        lappend caught [catch {$client {*}$command}]
+    }
+    set caught
+} -result {1 1 1 1 1 1 1 1}
