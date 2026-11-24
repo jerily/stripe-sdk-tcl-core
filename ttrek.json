@@ -1,0 +1,43 @@
+{
+  "name": "stripe-sdk-tcl-core",
+  "version": "0.1.0",
+  "description": "Tcl client for Stripe payments and signed webhook events.",
+  "url": "https://github.com/jerily/stripe-sdk-tcl-core",
+  "languages": [
+    "TCL"
+  ],
+  "dependencies": {
+    "tcl": "^9.1.0",
+    "trequests": "^1.3.0",
+    "tjson": "^1.0.30",
+    "thashlib": "^0.1.1"
+  },
+  "devDependencies": {
+
+  },
+  "scripts": {
+
+  },
+  "build": {
+    "default": [
+      {
+        "cmd": "git",
+        "url": "https://github.com/jerily/stripe-sdk-tcl-core.git",
+        "branch": "main"
+      },
+      {
+        "cmd": "cd",
+        "dirname": "$SOURCE_DIR"
+      },
+      {
+        "cmd": "make_install",
+        "options": [
+          {
+            "name": "PREFIX",
+            "value": "$INSTALL_DIR"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,74 @@
+# Keep the source JSON's braces literal and its final newline on the wire.
+set payload [encoding convertto utf-8 [format "%s\n" {{"id":"evt_1","object":"event","type":"payment_intent.succeeded","data":{"object":{"description":"Café ☕","id":"pi_1"}}}}]]
+set fixtureSecret whsec_fixture
+set fixtureMac f62f54bb94aa388a35b24ed7473a498a182fdefe794cf0df8887862e40184597
+set fixtureHeader "t=1710000000,v1=$fixtureMac"
+
+# Sign a test delivery using a chosen timestamp and the fixture secret.
+proc signed_header {timestamp bytes} {
+    set mac [::thashlib::hmac_sha256 -hex whsec_fixture [binary format a*a* "$timestamp." $bytes]]
+    return "t=$timestamp,v1=$mac"
+}
+
+test webhook-1.1 {independent HMAC fixture with UTF-8, a trailing newline and rotated signatures} -body {
+    set header "v0=ignored, v1=[string repeat 0 64], $fixtureHeader"
+    set event [::stripe::construct_event $payload $header $fixtureSecret 2147483647]
+    list [dict get $event id] [dict get $event type] [dict get $event data object description]
+} -result {evt_1 payment_intent.succeeded {Café ☕}}
+
+test webhook-1.2 {authenticate before parsing and reject modified bytes and wrong secrets} -body {
+    set codes {}
+    foreach {body header secret} [list \
+        [string trimright $payload] $fixtureHeader $fixtureSecret \
+        $payload $fixtureHeader wrong_secret \
+        $payload "t=1710000000,v0=$fixtureMac" $fixtureSecret \
+        $payload "t=1710000000,t=1710000001,v1=$fixtureMac" $fixtureSecret \
+        "invalid json" "v1=$fixtureMac" $fixtureSecret] {
+        catch {::stripe::construct_event $body $header $secret} msg opts
+        lappend codes [dict get $opts -errorcode]
+    }
+    set codes
+} -result [lrepeat 5 {STRIPE WEBHOOK SIGNATURE}]
+
+test webhook-1.3 {enforce the timestamp window for past and future signed deliveries} -body {
+    set codes {}
+    foreach offset {-310 310} {
+        set header [signed_header [expr {[clock seconds] + $offset}] $payload]
+        catch {::stripe::construct_event $payload $header $fixtureSecret} msg opts
+        lappend codes [dict get $opts -errorcode]
+    }
+    set codes
+} -result {{STRIPE WEBHOOK TIMESTAMP} {STRIPE WEBHOOK TIMESTAMP}}
+
+test webhook-1.4 {reject malformed JSON, invalid UTF-8 and non-event objects after authentication} -body {
+    set codes {}
+    foreach body [list "broken" [binary format H* ff] {{"object":"customer","id":"cus_1"}} \
+        {{"object":"event","id":"evt_1"}} {{"id":"evt_1","id":"evt_2"}}] {
+        set header [signed_header [clock seconds] $body]
+        catch {::stripe::construct_event $body $header $fixtureSecret} msg opts
+        lappend codes [dict get $opts -errorcode]
+    }
+    set codes
+} -result [lrepeat 5 {STRIPE WEBHOOK PAYLOAD}]
+
+# Invoke the example using the CGI environment and a binary input channel.
+proc run_cgi {body header} {
+    global root
+    set command [list env TCLLIBPATH=[list $root] REQUEST_METHOD=POST CONTENT_LENGTH=[string length $body] \
+        STRIPE_WEBHOOK_SECRET=whsec_fixture HTTP_STRIPE_SIGNATURE=$header \
+        [info nameofexecutable] [file join $root examples webhook.cgi]]
+    set channel [open [list | {*}$command 2>@1] r+]
+    chan configure $channel -translation binary
+    puts -nonewline $channel $body
+    close $channel write
+    try {return [read $channel]} finally {close $channel}
+}
+
+test webhook-1.5 {the example receives a signed delivery and rejects a tampered one} -body {
+    set header [signed_header [clock seconds] $payload]
+    set ok [run_cgi $payload $header]
+    set bad [run_cgi [string trimright $payload] $header]
+    list [string match "*Received payment_intent.succeeded (evt_1)*" $ok] \
+        [string match "*Status: 200 OK*" $ok] [string match "*Status: 400 Bad Request*" $bad] \
+        [string match "*Received *" $bad]
+} -result {1 1 1 0}
