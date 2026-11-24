@@ -1,6 +1,6 @@
 # stripe-sdk-tcl-core
 
-A private Tcl client for Stripe’s v1 payments API and snapshot webhooks. The SDK uses Tcl 9.1, trequests 1.3.0, tjson 1.0.30, and thashlib 0.1.1. Its default `Stripe-Version` is `2026-09-30.endive`, matching the supplied OpenAPI spec.
+A private Tcl client for Stripe payments, claimable sandboxes and signed snapshot webhooks. It uses Tcl 9.1, trequests 1.3.0, tjson 1.0.30, and thashlib 0.1.1. Payments default to `2026-09-30.endive` and claimable sandboxes to `2026-11-18.endive`. An explicit, nonempty `-api_version` sets both.
 
 ## Install and test
 
@@ -51,6 +51,31 @@ To save a payment method for future use, create a Setup Intent with `$stripe set
 `$stripe refunds create -params [list payment_intent $intentId amount 500]` issues a partial refund. Page through lists using `has_more` and the last object's ID as `starting_after`. For searches, pass `next_page` back as `page`.
 
 HTTP failures set Tcl’s `-errorcode` to `STRIPE HTTP status request_id type code`. The catch options include Stripe’s error object under `-stripe_error`, including `decline_code` when supplied. Transport failures use `STRIPE TRANSPORT`.
+
+## Claimable sandboxes
+
+Use the secret key from your Stripe App’s managed sandbox to provision a sandbox for a user. The example uses the app’s external testing channel and a stable creation ID supplied by your application. [Stripe setup guide](https://docs.stripe.com/sandboxes/claimable-sandboxes)
+
+```tcl
+package require stripe-sdk-tcl-core 0.1.2
+set platform [::stripe::Client new -api_key $::env(STRIPE_APP_SANDBOX_KEY)]
+try {
+    set sandbox [$platform claimable_sandboxes create -idempotency_key $operationId -params {
+        channel testing enable_mcp_access false
+        prefill {email developer@example.com country US}
+        onboarding_link_details {refresh_url https://example.com/stripe/refresh}
+    }]
+    set id [dict get $sandbox id]
+    set claimUrl [dict get $sandbox onboarding_link_details url]
+    set status [dict get [$platform claimable_sandboxes retrieve $id] status]
+} finally {
+    $platform destroy
+}
+```
+
+Keep any needed key tokens from the create response in secret storage. Retrieve key metadata with `-params {{include[0]} sandbox_details.api_keys}`. In your refresh handler, call `$platform claimable_sandboxes renew_onboarding_link $id` and redirect the user to the replacement `onboarding_link_details.url`. Renewal invalidates the previous link. Omit URL fields to keep them, or pass `-params {onboarding_link_details {return_url {}}}` to clear the return URL.
+
+For sandboxes owned by your team, Stripe provides creation, listing and deletion through its management tools. [Manage team sandboxes](https://docs.stripe.com/sandboxes/dashboard/manage)
 
 ## Receive webhooks
 

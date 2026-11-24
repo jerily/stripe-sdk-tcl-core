@@ -13,6 +13,9 @@ proc serve {channel address port} {
         }
         chan configure $channel -translation binary
         set body [read $channel [dict getdef $headers content-length 0]]
+        if {[dict getdef $headers content-type {}] eq "application/json"} {
+            set body [encoding convertfrom -profile strict utf-8 $body]
+        }
         set status "200 OK"
         switch -glob -- $target {
             */pi_declined/confirm {
@@ -22,6 +25,10 @@ proc serve {channel address port} {
             */evt_unavailable {
                 set status "503 Service Unavailable"
                 set json "upstream unavailable"
+            }
+            /v2/core/claimable_sandboxes/clmsbx_missing {
+                set status "404 Not Found"
+                set json {{"error":{"code":"not_found","message":"Sandbox not found"}}}
             }
             */evt_bad_json {set json {[]}}
             */evt_redirect {

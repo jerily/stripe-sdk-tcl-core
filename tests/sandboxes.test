@@ -1,0 +1,61 @@
+test sandbox-create {create sends nested UTF-8 JSON with the managed key and idempotency key} -body {
+    set res [$client claimable_sandboxes create -idempotency_key sandbox-create-1 -params {
+        channel testing enable_mcp_access false
+        prefill {email dev@example.com country US name {Café "A" 🌱}}
+        onboarding_link_details {refresh_url https://example.com/refresh}
+    }]
+    list [dict get $res method] [dict get $res target] [dict get $res authorization] \
+        [dict get $res stripe-version] [dict get $res idempotency-key] [dict get $res content-type] \
+        [::tjson::json_to_typed [dict get $res body]]
+} -result [list POST /v2/core/claimable_sandboxes {Bearer sk_test_fixture} 2026-11-18.endive \
+    sandbox-create-1 application/json [list M [list channel {S testing} enable_mcp_access {BOOL 0} \
+        prefill [list M [list email {S dev@example.com} country {S US} name [list S {Café "A" 🌱}]]] \
+        onboarding_link_details {M {refresh_url {S https://example.com/refresh}}}]]]
+
+test sandbox-retrieve {retrieve encodes the ID and indexed include query and sends no body} -body {
+    set res [$client claimable_sandboxes retrieve {clmsbx/a?} -params {{include[0]} sandbox_details.api_keys}]
+    list [dict get $res method] [dict get $res target] [dict get $res body] [dict exists $res idempotency-key]
+} -result {GET /v2/core/claimable_sandboxes/clmsbx%2Fa%3F?include%5B0%5D=sandbox_details.api_keys {} 0}
+
+test sandbox-renew {renew can retain the onboarding URLs or explicitly clear the return URL} -body {
+    set first [$client claimable_sandboxes renew_onboarding_link clmsbx_A]
+    set second [$client claimable_sandboxes renew_onboarding_link clmsbx_A -idempotency_key renew-1 \
+        -params {onboarding_link_details {refresh_url https://example.com/new return_url {}}}]
+    list [dict get $first method] [dict get $first target] [::tjson::json_to_typed [dict get $first body]] \
+        [dict get $second idempotency-key] [::tjson::json_to_typed [dict get $second body]]
+} -result [list POST /v2/core/claimable_sandboxes/clmsbx_A/renew_onboarding_link {M {}} renew-1 \
+    {M {onboarding_link_details {M {refresh_url {S https://example.com/new} return_url {N null}}}}}]
+
+test sandbox-proxy {an explicit version and reverse proxy prefix apply to v1 and v2} -setup {
+    set proxyClient [::stripe::Client new -api_key sk_test_proxy -base_url http://127.0.0.1:$port/proxy/v1/ \
+        -api_version fixture-version]
+} -body {
+    set sandbox [$proxyClient claimable_sandboxes retrieve clmsbx_A]
+    set customer [$proxyClient customers retrieve cus_A]
+    list [dict get $sandbox target] [dict get $sandbox stripe-version] \
+        [dict get $customer target] [dict get $customer stripe-version]
+} -cleanup {
+    $proxyClient destroy
+} -result {/proxy/v2/core/claimable_sandboxes/clmsbx_A fixture-version /proxy/v1/customers/cus_A fixture-version}
+
+test sandbox-version {sandbox requests leave the v1 session version intact} -body {
+    $client claimable_sandboxes retrieve clmsbx_A
+    dict get [$client customers list] stripe-version
+} -result 2026-09-30.endive
+
+test sandbox-errors {v2 errors preserve the Stripe request ID, code and message} -body {
+    catch {$client claimable_sandboxes retrieve clmsbx_missing} message options
+    list $message [dict get $options -errorcode] [dict get $options -stripe_error code]
+} -result {{Sandbox not found} {STRIPE HTTP 404 req_fixture {} not_found} not_found}
+
+test sandbox-input {reject unavailable actions, missing IDs and invalid parameter types} -body {
+    set errors {}
+    foreach call {
+        {list} {delete clmsbx_A} {update clmsbx_A}
+        {retrieve} {renew_onboarding_link -params {}}
+        {create -params {enable_mcp_access sometimes}} {create -params {prefill odd}}
+    } {
+        lappend errors [catch {$client claimable_sandboxes {*}$call}]
+    }
+    set errors
+} -result {1 1 1 1 1 1 1}
