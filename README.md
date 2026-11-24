@@ -11,6 +11,8 @@ ttrek install -y
 make test
 ```
 
+TclOO subclasses can extend the protected `Routes` method in 0.1.1 to share the authenticated request dispatcher.
+
 ## Payments
 
 Set `STRIPE_API_KEY` to your secret key. A client accepts `-api_key`, `-api_version`, `-base_url`, `-timeout`, `-timeout_connect`, and `-cafile`. Timeouts are in milliseconds.

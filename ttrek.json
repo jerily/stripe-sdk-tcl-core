@@ -1,6 +1,6 @@
 {
   "name": "stripe-sdk-tcl-core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Tcl client for Stripe payments and signed webhook events.",
   "url": "https://github.com/jerily/stripe-sdk-tcl-core",
   "languages": [
