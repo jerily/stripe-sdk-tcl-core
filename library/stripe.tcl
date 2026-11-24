@@ -62,7 +62,10 @@ proc ::stripe::result {response} {
         return -code error -errorcode {STRIPE TRANSPORT} [$response error]
     }
     set status [$response status_code]
-    set requestId [lindex [$response header Request-Id] 0]
+    set requestId ""
+    foreach {name value} [$response headers] {
+        if {[string equal -nocase $name Request-Id]} {set requestId $value; break}
+    }
     set valid [expr {![catch {decode_object [$response content]} object]}]
     if {$status >= 200 && $status < 300} {
         if {$valid} {return $object}
@@ -109,9 +112,14 @@ oo::class create ::stripe::Client {
         if {[info exists session]} {$session destroy}
     }
 
+    # Look up the approved actions for a resource, including subclass extensions.
+    method Routes {resource} {
+        return [dict get $::stripe::routes $resource]
+    }
+
     # Resolve a resource action and consume its positional Stripe identifiers.
     method Dispatch {resource action args} {
-        set routes [dict get $::stripe::routes $resource]
+        set routes [my Routes $resource]
         if {![dict exists $routes $action]} {
             error "unknown $resource action \"$action\": expected [join [dict keys $routes] {, }]"
         }
@@ -164,4 +172,4 @@ namespace eval ::stripe {
     }
     unset resource
 }
-package provide stripe-sdk-tcl-core 0.1.0
+package provide stripe-sdk-tcl-core 0.1.1
