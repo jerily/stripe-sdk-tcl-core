@@ -1,6 +1,13 @@
 # Each entry gives the HTTP method and path relative to the resource collection.
 namespace eval ::stripe {
     variable routes {
+        account {
+            retrieve {get {}}
+        }
+        accounts {
+            retrieve {get :connected_account}
+            list     {get {}}
+        }
         customers {
             create                  {post {}}
             list                    {get {}}

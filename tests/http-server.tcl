@@ -36,6 +36,17 @@ proc serve {channel address port} {
                 set json "{}"
             }
             */evt_closed {return}
+            /v1/account {
+                if {$method ne "GET" || [dict getdef $headers authorization {}] ne "Bearer sk_test_fixture"} {
+                    set status "400 Bad Request"
+                    set json {{"error":{"message":"Expected authenticated GET"}}}
+                } else {
+                    set json {{"object":"account","id":"acct_self"}}
+                }
+            }
+            {/v1/accounts\?limit=1&starting_after=acct_0} {
+                set json {{"object":"list","has_more":true,"data":[{"object":"account","id":"acct_1"}]}}
+            }
             /v1/events?limit=* {
                 set json {{"object":"list","has_more":true,"data":[{"id":"evt_1"}]}}
             }
