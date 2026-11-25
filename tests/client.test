@@ -14,6 +14,7 @@ test payment-1.2 {route payment and setup lifecycles through the public methods}
         {accounts retrieve acct_A}                    {GET /v1/accounts/acct_A}
         {accounts list}                               {GET /v1/accounts}
         {customers create}                            {POST /v1/customers}
+        {customer_sessions create}                    {POST /v1/customer_sessions}
         {customers update cus_A}                      {POST /v1/customers/cus_A}
         {payment_methods create}                      {POST /v1/payment_methods}
         {payment_methods attach pm_A}                 {POST /v1/payment_methods/pm_A/attach}

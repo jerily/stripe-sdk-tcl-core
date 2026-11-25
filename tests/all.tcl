@@ -3,7 +3,7 @@ namespace import ::tcltest::test
 set root [file dirname [file dirname [file normalize [info script]]]]
 set dir $root
 source [file join $dir pkgIndex.tcl]
-package require -exact stripe-sdk-tcl-core 0.1.2
+package require -exact stripe-sdk-tcl-core 0.1.3
 
 set server [open [list | [info nameofexecutable] [file join $root tests http-server.tcl]] r+]
 try {
