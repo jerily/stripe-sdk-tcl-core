@@ -11,6 +11,8 @@ test payment-1.1 {payment creation encodes nested fields, duplicates and empty v
 
 test payment-1.2 {route payment and setup lifecycles through the public methods} -body {
     foreach {command expected} {
+        {accounts retrieve acct_A}                    {GET /v1/accounts/acct_A}
+        {accounts list}                               {GET /v1/accounts}
         {customers create}                            {POST /v1/customers}
         {customers update cus_A}                      {POST /v1/customers/cus_A}
         {payment_methods create}                      {POST /v1/payment_methods}
@@ -50,6 +52,19 @@ test payment-1.4 {list and search preserve Stripe's different pagination fields}
     set intents [$client payment_intents search -params {query {status:'succeeded'} page page_1}]
     list [dict get $events has_more] [dict get [lindex [dict get $events data] 0] id] [dict get $intents next_page]
 } -result {1 evt_1 page_2}
+
+test account-1.1 {retrieve the account ID for the authenticated key} -body {
+    dict get [$client account retrieve] id
+} -result acct_self
+
+test account-1.2 {list connected accounts with a pagination cursor} -body {
+    set page [$client accounts list -params {limit 1 starting_after acct_0}]
+    list [dict get $page has_more] [dict get [lindex [dict get $page data] 0] id]
+} -result {1 acct_1}
+
+test account-1.3 {retrieving a connected account requires its ID} -body {
+    $client accounts retrieve
+} -returnCodes error -result {accounts retrieve requires a connected_account ID}
 
 test errors-1.1 {API errors preserve request id, decline reason and payment intent} -body {
     catch {$client payment_intents confirm pi_declined} msg opts

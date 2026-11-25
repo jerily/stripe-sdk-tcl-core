@@ -36,6 +36,8 @@ Calls take a resource, an action, any path IDs in URL order, and optional `-para
 
 | Resource | Actions |
 | --- | --- |
+| `account` | retrieve |
+| `accounts` | retrieve, list |
 | `customers` | create, retrieve, update, delete, list, search, list_payment_methods, retrieve_payment_method |
 | `events` | list, retrieve |
 | `payment_intents` | create, retrieve, update, list, search, confirm, capture, cancel, increment_authorization, apply_customer_balance, verify_microdeposits, list_amount_details_line_items |
@@ -45,6 +47,8 @@ Calls take a resource, an action, any path IDs in URL order, and optional `-para
 | `charges` | create, retrieve, update, list, search, capture, refund, list_refunds, create_refund, retrieve_refund, update_refund |
 | `refunds` | create, retrieve, update, list, cancel |
 | `webhook_endpoints` | create, retrieve, update, list, delete |
+
+To verify which account owns the configured secret key, use `set accountId [dict get [$stripe account retrieve] id]`. A Connect platform can retrieve a connected account with `$stripe accounts retrieve $accountId` or list its connected accounts with `$stripe accounts list -params {limit 10}`.
 
 To save a payment method for future use, create a Setup Intent with `$stripe setup_intents create -params [list customer $customerId usage off_session]` and pass its `client_secret` to the customer’s payment form for confirmation.
 
