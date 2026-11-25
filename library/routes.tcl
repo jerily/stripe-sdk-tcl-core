@@ -8,6 +8,9 @@ namespace eval ::stripe {
             retrieve {get :connected_account}
             list     {get {}}
         }
+        customer_sessions {
+            create {post {}}
+        }
         customers {
             create                  {post {}}
             list                    {get {}}

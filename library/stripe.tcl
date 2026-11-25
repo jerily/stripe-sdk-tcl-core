@@ -210,4 +210,4 @@ namespace eval ::stripe {
     }
     unset resource
 }
-package provide stripe-sdk-tcl-core 0.1.2
+package provide stripe-sdk-tcl-core 0.1.3

@@ -1,7 +1,7 @@
 PREFIX ?= /usr/local
 DESTDIR ?=
 TCLSH ?= ttrek run tclsh9.1
-PACKAGE_DIR = $(DESTDIR)$(PREFIX)/lib/stripe-sdk-tcl-core0.1.2
+PACKAGE_DIR = $(DESTDIR)$(PREFIX)/lib/stripe-sdk-tcl-core0.1.3
 
 .PHONY: all install test
 all:
