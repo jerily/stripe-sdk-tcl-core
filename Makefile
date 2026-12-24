@@ -9,7 +9,7 @@ all:
 
 install:
 	install -d "$(PACKAGE_DIR)/library"
-	install -m 644 pkgIndex.tcl "$(PACKAGE_DIR)/"
+	install -m 644 pkgIndex.tcl LICENSE "$(PACKAGE_DIR)/"
 	install -m 644 library/*.tcl "$(PACKAGE_DIR)/library/"
 
 test:
